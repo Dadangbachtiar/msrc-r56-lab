@@ -46,6 +46,7 @@ jobs:
           dotnet build yarpproxy/yarpproxy.csproj -c Release
           if ($LASTEXITCODE -ne 0) { Write-Error "yarpproxy build failed"; exit $LASTEXITCODE }
           Copy-Item tlsproxy/h3.pfx kestreltest/bin/Release/net8.0/h3.pfx
+          Copy-Item tlsproxy/h3.pfx yarpproxy/bin/Release/net8.0/h3.pfx
 
       - name: Start servers, smoke, run probes
         # NOTE: the servers MUST start in this same step. The runner kills a
