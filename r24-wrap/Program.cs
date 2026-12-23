@@ -120,20 +120,29 @@ class Program
         var lastServer = NegotiateAuthenticationStatusCode.ContinueNeeded;
         for (int round = 0; round < 10; round++)
         {
+            bool clientDone = false;
             try
             {
                 token = client.GetOutgoingBlob(token, out lastClient);
+                clientDone = lastClient != NegotiateAuthenticationStatusCode.ContinueNeeded;
                 Log.Line($"{tag} round={round} client GetOutgoingBlob status={lastClient} IsAuthenticated={client.IsAuthenticated} tokenLen={(token == null ? -1 : token.Length)}");
             }
             catch (Exception ex) { Log.Line($"{tag} round={round} client GetOutgoingBlob THROW {ex.GetType().FullName}: {ex.Message} IsAuthenticated={client.IsAuthenticated}"); break; }
-            if (lastClient != NegotiateAuthenticationStatusCode.ContinueNeeded) break;
-            try
+            // ALWAYS feed the client's token — including its final one —
+            // to the server before stopping: the server's verdict is
+            // produced by processing that token. (Run #2 bug: breaking on
+            // client Completed first starved the server of its final token.)
+            if (token != null)
             {
-                token = server.GetOutgoingBlob(token, out lastServer);
-                Log.Line($"{tag} round={round} server GetOutgoingBlob status={lastServer} IsAuthenticated={server.IsAuthenticated} tokenLen={(token == null ? -1 : token.Length)}");
+                try
+                {
+                    token = server.GetOutgoingBlob(token, out lastServer);
+                    Log.Line($"{tag} round={round} server GetOutgoingBlob status={lastServer} IsAuthenticated={server.IsAuthenticated} tokenLen={(token == null ? -1 : token.Length)}");
+                }
+                catch (Exception ex) { Log.Line($"{tag} round={round} server GetOutgoingBlob THROW {ex.GetType().FullName}: {ex.Message} IsAuthenticated={server.IsAuthenticated}"); break; }
+                if (lastServer != NegotiateAuthenticationStatusCode.ContinueNeeded) break;
             }
-            catch (Exception ex) { Log.Line($"{tag} round={round} server GetOutgoingBlob THROW {ex.GetType().FullName}: {ex.Message} IsAuthenticated={server.IsAuthenticated}"); break; }
-            if (lastServer != NegotiateAuthenticationStatusCode.ContinueNeeded) break;
+            if (clientDone) break;
             if (token == null) { Log.Line(tag + " round=" + round + " server returned null token, stopping"); break; }
         }
         Log.Line($"{tag} final clientStatus={lastClient} serverStatus={lastServer} server.IsAuthenticated={server.IsAuthenticated} client.IsAuthenticated={client.IsAuthenticated}");
