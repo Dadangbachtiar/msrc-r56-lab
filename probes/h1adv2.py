@@ -8,7 +8,7 @@ tab in request line, OPTIONS *.
 Desync detector: clean GET on the SAME connection after each probe.
 Run: python3 h1adv2.py  — or via TLS: python3 h1adv2.py tls
 """
-import sys, socket, time, ssl
+import sys, socket, time, ssl, os
 
 LOGDIR = os.environ.get('MSRC_LOGDIR', 'logs')
 HOST = sys.argv[1] if len(sys.argv) > 1 else '127.0.0.1'
