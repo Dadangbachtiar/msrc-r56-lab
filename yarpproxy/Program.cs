@@ -14,13 +14,22 @@
 // the next request.
 // YARP version: 2.3.0 (NuGet Yarp.ReverseProxy). No config file — routes are
 // defined in code so the whole pair is self-contained in this repo.
+using System.Security.Cryptography.X509Certificates;
 using Yarp.ReverseProxy.Configuration;
 
 var builder = WebApplication.CreateBuilder(args);
+var yarpCert = new X509Certificate2(Path.Combine(AppContext.BaseDirectory, "h3.pfx"), "h3lab");
 builder.WebHost.ConfigureKestrel(o =>
 {
     o.Listen(System.Net.IPAddress.Loopback, 19080, lo =>
         lo.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http1AndHttp2);
+// TLS endpoint so H2 (ALPN) reaches YARP: Kestrel refuses h2c on a mixed
+    // cleartext endpoint (GOAWAY HTTP_1_1_REQUIRED, proven in run #6).
+    o.Listen(System.Net.IPAddress.Loopback, 19443, lo =>
+             {
+                 lo.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http1AndHttp2;
+                 lo.UseHttps(yarpCert);
+             });
 });
 builder.Services.AddReverseProxy()
     .LoadFromMemory(
