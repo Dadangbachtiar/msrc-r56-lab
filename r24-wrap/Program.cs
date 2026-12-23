@@ -25,6 +25,14 @@
 // Wrap/Unwrap take an IBufferWriter<byte> output and return the status;
 // UnwrapInPlace returns the status with out offset/count/wasEncrypted.
 //
+// RUN-#3 LESSON: after the failed handshake the security context is
+// disposed, and reading .Package throws an unhandled
+// ObjectDisposedException (SafeDeleteSslContext, QueryContextAttributes)
+// that killed the whole run before the probes. So this file NEVER reads
+// .Package (or any other context-touching property) after a failed
+// handshake, and every leg is isolated in its own try/catch so one
+// throw can never kill the run or skip the control leg.
+//
 // Verdict rule: SESSION-FORGERY = YES only if even one server
 // post-failure operation returns Completed/true on attacker input;
 // if all throw or return an error status, SESSION-FORGERY = NO.
@@ -57,16 +65,23 @@ class Program
         bool reproduced = false;
         if (serverA != null)
         {
-            Log.Line($"LEG-A server IsAuthenticated={serverA.IsAuthenticated} IsEncrypted={serverA.IsEncrypted} IsSigned={serverA.IsSigned} IsServer={serverA.IsServer} Package={serverA.Package}");
-            Log.Line($"LEG-A client IsAuthenticated={clientA?.IsAuthenticated}");
-            reproduced = serverA.IsAuthenticated;
+            try
+            {
+                // NOTE: do NOT read .Package here — on the disposed post-
+                // failure context it throws ObjectDisposedException (run #3).
+                Log.Line($"LEG-A server IsAuthenticated={serverA.IsAuthenticated} IsEncrypted={serverA.IsEncrypted} IsSigned={serverA.IsSigned} IsServer={serverA.IsServer}");
+                Log.Line($"LEG-A client IsAuthenticated={clientA?.IsAuthenticated}");
+                reproduced = serverA.IsAuthenticated;
+            }
+            catch (Exception ex) { Log.Line("LEG-A server property read THROW " + ex.GetType().FullName + ": " + ex.Message); }
             Log.Line("LEG-A reproduced(IsAuthenticated=True)=" + reproduced);
         }
         else Log.Line("LEG-A server=null (handshake object creation failed)");
 
         if (serverA != null && clientA != null && reproduced)
         {
-            ProbeFailedServer(serverA, clientA);
+            try { ProbeFailedServer(serverA, clientA); }
+            catch (Exception ex) { Log.Line("LEG-A-PROBE-ERROR unhandled " + ex.GetType().FullName + ": " + ex.Message); }
         }
         else
         {
@@ -74,15 +89,20 @@ class Program
         }
 
         // ---- Leg B (control): successful handshake, default credentials ----
+        // Always runs, whatever happened in Leg A.
         Log.Line("LEG-B-START control handshake (default credentials)");
-        var (clientB, serverB) = Handshake((NetworkCredential)CredentialCache.DefaultNetworkCredentials, "LEG-B");
-        if (serverB != null && clientB != null)
+        try
         {
-            Log.Line($"LEG-B server IsAuthenticated={serverB.IsAuthenticated} client IsAuthenticated={clientB.IsAuthenticated}");
-            if (!serverB.IsAuthenticated || !clientB.IsAuthenticated) { Log.Line("LEG-B-CONTROL-FAIL handshake did not authenticate"); _controlOk = false; }
-            else ProbeControl(serverB, clientB);
+            var (clientB, serverB) = Handshake((NetworkCredential)CredentialCache.DefaultNetworkCredentials, "LEG-B");
+            if (serverB != null && clientB != null)
+            {
+                Log.Line($"LEG-B server IsAuthenticated={serverB.IsAuthenticated} client IsAuthenticated={clientB.IsAuthenticated}");
+                if (!serverB.IsAuthenticated || !clientB.IsAuthenticated) { Log.Line("LEG-B-CONTROL-FAIL handshake did not authenticate"); _controlOk = false; }
+                else ProbeControl(serverB, clientB);
+            }
+            else { Log.Line("LEG-B-CONTROL-FAIL handshake objects null"); _controlOk = false; }
         }
-        else { Log.Line("LEG-B-CONTROL-FAIL handshake objects null"); _controlOk = false; }
+        catch (Exception ex) { Log.Line("LEG-B-CONTROL-FAIL unhandled " + ex.GetType().FullName + ": " + ex.Message); _controlOk = false; }
 
         Log.Line("CONTROL-OK=" + _controlOk);
         Log.Line("ANY-POST-FAILURE-COMPLETED=" + _anyCompleted);
