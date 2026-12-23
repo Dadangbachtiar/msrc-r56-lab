@@ -1,0 +1,54 @@
+# MSRC V-3D / V-2DArray — differential live test (GitHub Actions, windows-latest)
+#
+# Why Windows: the Linux VM has no Chrome/Edge with D3D11, and the parked
+# candidates (V-3D + V-2DArray, hunt "CVE-2026-148093 similar", W2 §3) can
+# only be decided by running the PoC live in both browsers on real Windows
+# with ANGLE/D3D11 (WARP is enough — the original CVE PoC ran on WARP).
+#
+# What runs (loopback only): python http.server serves two PoC pages from
+# probes/v3d-poc/ on 127.0.0.1:18090; probes/v3d_test.py launches the SAME
+# PoC in Chrome and in Edge (fresh profile each, ANGLE forced to D3D11),
+# captures each browser's stderr (TESTLOG oracle lines + GPU crash
+# markers), and writes logs/v3d_results.json + logs/v3d_summary.txt.
+#
+# Pattern reused from .github/workflows/msrc-r56-windows.yml (runs #1-#12):
+# windows-latest, workflow_dispatch, PowerShell, logs/ artifact uploaded
+# with if: always(). No .NET build is needed for this run.
+#
+# Trigger: manual (workflow_dispatch) from the Actions tab.
+# Outputs: artifact "msrc-v3d-windows-logs" (logs/ — results + per-run stderr).
+name: msrc-v3d-windows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  lab:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run V-3D / V-2DArray differential test
+        env:
+          V3D_LOGDIR: logs
+        run: |
+          $ErrorActionPreference = 'Continue'
+          New-Item -ItemType Directory -Force logs | Out-Null
+          python probes/v3d_test.py
+          if ($LASTEXITCODE -ne 0) { Write-Error "v3d_test.py failed (harness failure, not a finding)"; exit $LASTEXITCODE }
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msrc-v3d-windows-logs
+          path: logs/
