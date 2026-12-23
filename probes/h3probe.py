@@ -142,7 +142,7 @@ async def run_probe(label, send_fn):
     config.verify_mode = ssl.CERT_NONE
     try:
         async with connect(HOST, PORT, configuration=config, create_protocol=ProbeClient) as client:
-                connected[0] += 1
+            connected[0] += 1
             await open_control(client)
             await asyncio.sleep(0.3)
             try:
