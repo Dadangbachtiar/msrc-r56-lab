@@ -13,6 +13,8 @@ from hpack import Encoder, Decoder
 LOGDIR = os.environ.get('MSRC_LOGDIR', 'logs')
 HOST = sys.argv[1] if len(sys.argv) > 1 else '127.0.0.1'
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 18083
+USE_TLS = len(sys.argv) > 3 and sys.argv[3] == 'tls'
+SCHEME = 'https' if USE_TLS else 'http'
 results = []
 def log(m):
     print(m, flush=True); results.append(m)
@@ -57,8 +59,16 @@ enc = None; dec = None
 def connect():
     global enc, dec
     enc = Encoder(); dec = Decoder()
-    # Windows port: plain TCP only (no TLS-proxy mode in this run).
+    # TLS mode (h2-via-yarp): YARP's 19080 cleartext endpoint refuses h2c
+    # (GOAWAY HTTP_1_1_REQUIRED, run #6) — H2 only reaches YARP via its TLS
+    # endpoint 19443 with ALPN h2.
     s = socket.create_connection((HOST, PORT), timeout=6)
+    if USE_TLS:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        ctx.set_alpn_protocols(['h2'])
+        s = ctx.wrap_socket(s, server_hostname='127.0.0.1')
     s.sendall(b'PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n' + frame(4, 0, 0))
     time.sleep(0.3)
     init = read_frames(s, 1.0)
@@ -69,8 +79,8 @@ def hdrs(sid, pairs, end_stream=True):
     return frame(1, fl, sid, enc.encode(pairs))
 
 AUTH = f'127.0.0.1:{PORT}'
-BASE = [(':method','GET'),(':path','/'),(':scheme','http'),(':authority',AUTH)]
-POSTBASE = [(':method','POST'),(':path','/echo'),(':scheme','http'),(':authority',AUTH)]
+BASE = [(':method','GET'),(':path','/'),(':scheme',SCHEME),(':authority',AUTH)]
+POSTBASE = [(':method','POST'),(':path','/echo'),(':scheme',SCHEME),(':authority',AUTH)]
 
 def clean_get_raw(s, sid):
     try:
