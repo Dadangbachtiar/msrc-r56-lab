@@ -6,11 +6,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
-  <!-- Explicit QUIC transport package: on Windows the transport ships with the
-       shared framework, but the reference makes the H3 dependency visible and
-       fails the build loudly if the transport is ever removed. -->
-  <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Server.Kestrel.Transport.Quic" Version="8.0.*" />
-  </ItemGroup>
+  <!-- NO QUIC transport package reference: in .NET 8 the Kestrel QUIC
+       transport ships inside the Microsoft.AspNetCore.App shared framework
+       (UseQuic() resolves from it). The package
+       Microsoft.AspNetCore.Server.Kestrel.Transport.Quic was never published
+       for 8.x (only 6.0.0-preview.6 exists), so referencing it fails restore
+       with NU1102 — proven by run #1, 23 Des 17:42 WIB. H3 is enabled by
+       ListenOptions Protocols = HttpProtocols.Http3 in Program.cs. -->
 
 </Project>
