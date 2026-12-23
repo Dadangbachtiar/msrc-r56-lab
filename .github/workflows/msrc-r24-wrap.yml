@@ -1,0 +1,54 @@
+# MSRC R24-C1 — post-failure Wrap/Unwrap probe (GitHub Actions, windows-latest)
+#
+# Lab only, loopback only, test accounts only. The program in r24-wrap/
+# repeats the wrong-password NTLM handshake (already proven live in 3
+# runs: server reports UnknownCredentials yet IsAuthenticated=True),
+# then calls the server-side message-protection operations on that
+# failed context, and finally runs a control leg with default
+# credentials whose Wrap/Unwrap/MIC round-trip must be Completed/true.
+# Verdict rule: SESSION-FORGERY = YES only if even one server
+# post-failure operation returns Completed/true on attacker input;
+# if all throw or return an error status, SESSION-FORGERY = NO.
+#
+# Trigger: manual (workflow_dispatch) from the Actions tab.
+# Outputs: artifact "msrc-r24-wrap-logs" (logs/r24-wrap.log).
+name: msrc-r24-wrap
+
+on:
+  workflow_dispatch:
+
+jobs:
+  lab:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build r24-wrap
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          dotnet build r24-wrap/r24-wrap.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { Write-Error "r24-wrap build failed"; exit $LASTEXITCODE }
+
+      - name: Run r24-wrap probe
+        run: |
+          $ErrorActionPreference = 'Continue'
+          dotnet r24-wrap/bin/Release/net8.0/r24-wrap.dll 2>&1 | Tee-Object -FilePath logs/r24-wrap.log
+          Write-Host "r24-wrap exit code: $LASTEXITCODE"
+          # Do not fail the step on exit code 2 (inconclusive control leg):
+          # the log + artifact are the deliverable; the verdict is in the log.
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msrc-r24-wrap-logs
+          path: logs/
