@@ -47,42 +47,41 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Write-Error "yarpproxy build failed"; exit $LASTEXITCODE }
           Copy-Item tlsproxy/h3.pfx kestreltest/bin/Release/net8.0/h3.pfx
 
-      - name: Start Kestrel (18082 H1+H2, 18083 h2c, 18084 H3)
-        run: |
-          Start-Process dotnet -ArgumentList 'kestreltest/bin/Release/net8.0/kestreltest.dll' `
-            -RedirectStandardOutput logs/kestrel.log -RedirectStandardError logs/kestrel.err.log
-
-      - name: Start YARP proxy (19080 -> Kestrel 18082)
-        run: |
-          Start-Process dotnet -ArgumentList 'yarpproxy/bin/Release/net8.0/yarpproxy.dll' `
-            -RedirectStandardOutput logs/yarp.log -RedirectStandardError logs/yarp.err.log
-
-      - name: Wait for servers (smoke)
-          # NOTE: do NOT use Invoke-WebRequest here — on the runner it can fail
-        # client-side (WinINET proxy behaviour) even while the server is up
-        # and listening (proven in run #3: both servers logged "Application
-        # started", kestrel.err.log empty, yet the smoke loop never got a
-        # response). curl.exe --noproxy goes direct to loopback. The
-        # Get-Process/netstat lines diagnose a dead-server vs bad-client case.
-        run: |
-          Get-Process dotnet -ErrorAction SilentlyContinue | Select-Object Id, ProcessName, StartTime | Format-Table | Out-String | Write-Host
-          netstat -ano | Select-String '18082|18083|18084|19080' | ForEach-Object { Write-Host $_ }
-          foreach ($url in 'http://127.0.0.1:18082/', 'http://127.0.0.1:19080/') {
-            $ok = $false
-            for ($i = 0; $i -lt 30; $i++) {
-              $out = curl.exe --noproxy '*' --fail --silent --show-error --max-time 3 $url 2>&1
-          if ($LASTEXITCODE -eq 0 -and $out -match 'kestrel-ok') { $ok = $true; break }
-          Write-Host "smoke try $($i+1) $url failed: $out"
-          Start-Sleep -Seconds 2
-            }
-            if (-not $ok) { Write-Error "server did not come up: $url"; exit 1 }
-            Write-Host "smoke OK: $url"
-          }
-
-      - name: Run probe suites (H3 + H1/H2 direct + via YARP)
+      - name: Start servers, smoke, run probes
+        # NOTE: the servers MUST start in this same step. The runner kills a
+        # step's child processes when the step ends (proven in run #5: both
+        # servers logged "Application started" in their Start steps, yet the
+        # next step's Get-Process/netstat found no dotnet process and no
+        # listener). Starting them in separate steps can never work.
+        # NOTE 2: the runner sets $ErrorActionPreference='Stop' for PowerShell
+        # steps, so curl.exe's stderr (merged via 2>&1) becomes a terminating
+        # NativeCommandError that kills the retry loop on the first try
+        # (proven in run #5: smoke died in 3s, zero "smoke try" lines).
+        # 'Continue' here lets the loop retry and log each failure.
         env:
           MSRC_LOGDIR: logs
-        run: python probes/run_all.py
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $kestrel = Start-Process dotnet -ArgumentList 'kestreltest/bin/Release/net8.0/kestreltest.dll' -RedirectStandardOutput logs/kestrel.log -RedirectStandardError logs/kestrel.err.log -PassThru
+          $yarp = Start-Process dotnet -ArgumentList 'yarpproxy/bin/Release/net8.0/yarpproxy.dll' -RedirectStandardOutput logs/yarp.log -RedirectStandardError logs/yarp.err.log -PassThru
+          try {
+            foreach ($url in 'http://127.0.0.1:18082/', 'http://127.0.0.1:19080/') {
+              $ok = $false
+              for ($i = 0; $i -lt 30; $i++) {
+                $out = curl.exe --noproxy '*' --fail --silent --show-error --max-time 3 $url 2>&1
+                if ($LASTEXITCODE -eq 0 -and $out -match 'kestrel-ok') { $ok = $true; break }
+                Write-Host "smoke try $($i+1) $url failed: $out"
+                Start-Sleep -Seconds 2
+              }
+              if (-not $ok) { Write-Error "server did not come up: $url"; exit 1 }
+              Write-Host "smoke OK: $url"
+            }
+            python probes/run_all.py
+            if ($LASTEXITCODE -ne 0) { Write-Error "probe suites failed"; exit $LASTEXITCODE }
+          } finally {
+            if ($kestrel -and -not $kestrel.HasExited) { Stop-Process -Id $kestrel.Id -Force -ErrorAction SilentlyContinue }
+            if ($yarp -and -not $yarp.HasExited) { Stop-Process -Id $yarp.Id -Force -ErrorAction SilentlyContinue }
+          }
 
       - name: Stop lab servers
         if: always()
