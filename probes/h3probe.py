@@ -15,6 +15,7 @@ LOGDIR = os.environ.get('MSRC_LOGDIR', 'logs')
 HOST = sys.argv[1] if len(sys.argv) > 1 else '127.0.0.1'
 PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 18084
 results = []
+connected = [0]  # probes that got past QUIC connect (0 => vacuous run, exit 1)
 def log(m):
     print(m, flush=True); results.append(m)
 
@@ -140,7 +141,8 @@ async def run_probe(label, send_fn):
     config = QuicConfiguration(is_client=True, alpn_protocols=["h3"])
     config.verify_mode = ssl.CERT_NONE
     try:
-        async with connect(HOST, PORT, configuration=config) as client:
+        async with connect(HOST, PORT, configuration=config, create_protocol=ProbeClient) as client:
+                connected[0] += 1
             await open_control(client)
             await asyncio.sleep(0.3)
             try:
@@ -331,6 +333,9 @@ async def main():
     await run_probe("C24 :status pseudo-header in request", c24)
 
     open(os.path.join(LOGDIR, 'h3probe_results.txt'), 'w').write('\n'.join(results))
+    if connected[0] == 0:
+        log("FATAL: no probe connected (vacuous run) — see CONNECT-ERR lines above")
+        sys.exit(1)
     log("\nDONE")
 
 asyncio.run(main())
