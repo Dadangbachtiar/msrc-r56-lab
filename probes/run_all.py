@@ -23,7 +23,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def smoke(url, https=False):
     try:
         ctx = ssl._create_unverified_context() if https else None
-      with urllib.request.urlopen(url, timeout=5, context=ctx) as r:
+        with urllib.request.urlopen(url, timeout=5, context=ctx) as r:
             body = r.read().decode('utf-8', 'replace')
         ok = 'kestrel-ok' in body
         print(f"SMOKE {url}: {'OK' if ok else 'UNEXPECTED BODY: ' + body!r}", flush=True)
@@ -47,16 +47,16 @@ def run_suite(name, script, host, port, results_file, extra_args=()):
         return False
     n = sum(1 for _ in open(rf, encoding='utf-8', errors='replace'))
     print(f"SUITE {name}: results file OK ({n} lines)", flush=True)
-# Preserve this suite's results under its own name: the via-yarp suites
-# write the same filename as the direct suites and would overwrite them.
-shutil.copy(rf, os.path.join(LOGDIR, name + '.results.txt'))
+    # Preserve this suite's results under its own name: the via-yarp suites
+    # write the same filename as the direct suites and would overwrite them.
+    shutil.copy(rf, os.path.join(LOGDIR, name + '.results.txt'))
     return True
 
 def main():
     ok = True
     ok &= smoke('http://127.0.0.1:18082/')
     ok &= smoke('http://127.0.0.1:19080/')
-ok &= smoke('https://127.0.0.1:19443/', https=True)
+    ok &= smoke('https://127.0.0.1:19443/', https=True)
     if not ok:
         print("ABORT: smoke check failed — servers not up", flush=True)
         return 2
