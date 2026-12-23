@@ -62,18 +62,25 @@ class ProbeClient(QuicConnectionProtocol):
         self.resets = {}
         self.conn_terminated = None
         self.event = asyncio.Event()
+        self.t0 = time.monotonic()
     def quic_event_received(self, event):
+        t = time.monotonic() - self.t0
         if isinstance(event, StreamDataReceived):
+            log(f"  EVT {t:.2f} DATA stream={event.stream_id} len={len(event.data)} end={event.end_stream}")
             self.stream_data.setdefault(event.stream_id, bytearray()).extend(event.data)
             if event.end_stream:
                 self.stream_ended[event.stream_id] = True
             self.event.set()
         elif isinstance(event, StreamReset):
+            log(f"  EVT {t:.2f} RST stream={event.stream_id} err={event.error_code}")
             self.resets[event.stream_id] = event.error_code
             self.event.set()
         elif isinstance(event, ConnectionTerminated):
+            log(f"  EVT {t:.2f} CONN-TERM err={event.error_code} reason={event.reason_phrase!r}")
             self.conn_terminated = (event.error_code, event.reason_phrase)
             self.event.set()
+        else:
+            log(f"  EVT {t:.2f} {type(event).__name__}")
 
 def qpack_block(sid, headers):
     enc = Encoder()
@@ -141,8 +148,10 @@ async def open_control(client):
 
 async def clean_get(client, sid):
     client.quic.send_stream_data(sid, headers_frame(sid, get_headers('/'), end_stream=True), end_stream=True)
-    await wait_quiet(client, 1.5)
-    ok = any(b'kestrel-ok' in bytes(v) for v in client.stream_data.values())
+    await wait_quiet(client, 3.0)
+    # Run #10 lesson: check ONLY the clean-GET stream's bytes. Checking all
+    # streams re-reads the probe's own 'kestrel-ok' (C0 false-positive OK-200).
+    ok = b'kestrel-ok' in bytes(client.stream_data.get(sid, b''))
     return ok
 
 async def run_probe(label, send_fn):
@@ -158,7 +167,7 @@ async def run_probe(label, send_fn):
                 await send_fn(client)
             except Exception as e:
                 log(f"  SEND-ERR {type(e).__name__}: {e}")
-            await wait_quiet(client, 1.5)
+            await wait_quiet(client, 3.0)
             for l in describe(client):
                 log(l)
             if client.conn_terminated is None:
