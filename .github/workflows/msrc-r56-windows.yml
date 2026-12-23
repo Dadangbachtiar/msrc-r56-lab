@@ -1,0 +1,86 @@
+# MSRC R56 — Windows lab run (GitHub Actions, windows-latest)
+#
+# Why Windows: the Linux VM cannot do either half of this run —
+#   * UDP sendto() -> EPERM, so H3/QUIC live probes never run there
+#   * a .NET process cannot TCP-connect (egress proxy redirect), so YARP as a
+#     reverse proxy cannot run there
+# On a Windows runner both work. The run is fully local (loopback only):
+# Kestrel + YARP + Python raw-socket probes, nothing leaves the machine
+# except NuGet/pip restores. No Microsoft system is touched.
+#
+# Trigger: manual (workflow_dispatch) from the Actions tab.
+# Outputs: artifact "msrc-r56-windows-logs" (logs/ — probe results, server logs).
+name: msrc-r56-windows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  lab:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install probe deps
+        run: pip install aioquic pylsqpack h2 hpack
+
+      - name: Build lab servers
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          dotnet build kestreltest/kestreltest.csproj -c Release
+          dotnet build yarpproxy/yarpproxy.csproj -c Release
+          Copy-Item tlsproxy/h3.pfx kestreltest/bin/Release/net8.0/h3.pfx
+
+      - name: Start Kestrel (18082 H1+H2, 18083 h2c, 18084 H3)
+        run: |
+          Start-Process dotnet -ArgumentList 'kestreltest/bin/Release/net8.0/kestreltest.dll' `
+            -RedirectStandardOutput logs/kestrel.log -RedirectStandardError logs/kestrel.err.log
+
+      - name: Start YARP proxy (19080 -> Kestrel 18082)
+        run: |
+          Start-Process dotnet -ArgumentList 'yarpproxy/bin/Release/net8.0/yarpproxy.dll' `
+            -RedirectStandardOutput logs/yarp.log -RedirectStandardError logs/yarp.err.log
+
+      - name: Wait for servers (smoke)
+        run: |
+          foreach ($url in 'http://127.0.0.1:18082/', 'http://127.0.0.1:19080/') {
+            $ok = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              try {
+                $r = Invoke-WebRequest -Uri $url -TimeoutSec 3 -UseBasicParsing
+                if ($r.Content -match 'kestrel-ok') { $ok = $true; break }
+              } catch { Start-Sleep -Seconds 2 }
+            }
+            if (-not $ok) { Write-Error "server did not come up: $url"; exit 1 }
+            Write-Host "smoke OK: $url"
+          }
+
+      - name: Run probe suites (H3 + H1/H2 direct + via YARP)
+        env:
+          MSRC_LOGDIR: logs
+        run: python probes/run_all.py
+
+      - name: Stop lab servers
+        if: always()
+        run: Get-Process dotnet -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msrc-r56-windows-logs
+          path: logs/
