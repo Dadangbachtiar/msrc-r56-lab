@@ -65,8 +65,8 @@ jobs:
         # response). curl.exe --noproxy goes direct to loopback. The
         # Get-Process/netstat lines diagnose a dead-server vs bad-client case.
         run: |
-            Get-Process dotnet -ErrorAction SilentlyContinue | Select-Object Id, ProcessName, StartTime | Format-Table | Out-String | Write-Host
-            netstat -ano | Select-String '18082|18083|18084|19080' | ForEach-Object { Write-Host $_ }
+          Get-Process dotnet -ErrorAction SilentlyContinue | Select-Object Id, ProcessName, StartTime | Format-Table | Out-String | Write-Host
+          netstat -ano | Select-String '18082|18083|18084|19080' | ForEach-Object { Write-Host $_ }
           foreach ($url in 'http://127.0.0.1:18082/', 'http://127.0.0.1:19080/') {
             $ok = $false
             for ($i = 0; $i -lt 30; $i++) {
