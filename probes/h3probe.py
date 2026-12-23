@@ -162,7 +162,17 @@ async def run_probe(label, send_fn):
         async with connect(HOST, PORT, configuration=config, create_protocol=ProbeClient) as client:
             connected[0] += 1
             await open_control(client)
-            await asyncio.sleep(0.3)
+            # Run #11 lesson: C0 is flaky (answered run #10, silent run #11).
+            # Prime suspect: a race — Kestrel may drop request streams that
+            # arrive before the client's SETTINGS are processed. Make it
+            # deterministic: wait until the SERVER's control-stream SETTINGS
+            # have arrived (proves the H3 layer is up both ways), then give
+            # the server a full second to process our SETTINGS before probing.
+            for _ in range(40):
+                if 3 in client.stream_data:
+                    break
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(1.0)
             try:
                 await send_fn(client)
             except Exception as e:
