@@ -126,9 +126,18 @@ def describe(client):
     return lines
 
 async def open_control(client):
-    """Open client control stream (unidi) + empty SETTINGS, like a real client."""
+    """Open client control stream (unidi) + empty SETTINGS, like a real client.
+    RFC 9114 s6.2: a peer MUST also open its QPACK encoder (0x02) and decoder
+    (0x03) streams. Run #9 showed Kestrel never processes requests when only
+    the control stream is opened (0 HTTP/3 requests in kestrel.log, baseline
+    C0 unanswered) — open all three, like a real client.
+    """
     sid = client.quic.get_next_available_stream_id(is_unidirectional=True)
     client.quic.send_stream_data(sid, varint(0x00) + h3frame(0x04, b''), end_stream=False)
+    enc_sid = client.quic.get_next_available_stream_id(is_unidirectional=True)
+    client.quic.send_stream_data(enc_sid, varint(0x02), end_stream=False)
+    dec_sid = client.quic.get_next_available_stream_id(is_unidirectional=True)
+    client.quic.send_stream_data(dec_sid, varint(0x03), end_stream=False)
 
 async def clean_get(client, sid):
     client.quic.send_stream_data(sid, headers_frame(sid, get_headers('/'), end_stream=True), end_stream=True)

@@ -61,6 +61,7 @@ def main():
         print("ABORT: smoke check failed — servers not up", flush=True)
         return 2
     ok &= run_suite('h3-direct', 'h3probe.py', '127.0.0.1', 18084, 'h3probe_results.txt')
+    ok &= run_suite('h3-control', 'h3control.py', '127.0.0.1', 18084, 'h3control_results.txt')
     ok &= run_suite('h1-direct', 'h1adv2.py', '127.0.0.1', 18082, 'h1adv2_results.txt')
     ok &= run_suite('h1-via-yarp', 'h1adv2.py', '127.0.0.1', 19080, 'h1adv2_results.txt')
     ok &= run_suite('h2-direct', 'h2adv2.py', '127.0.0.1', 18083, 'h2adv2_results.txt')
