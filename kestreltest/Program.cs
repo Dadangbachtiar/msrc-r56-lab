@@ -16,7 +16,7 @@ builder.WebHost.UseQuic();
 var certPath = Path.Combine(AppContext.BaseDirectory, "h3.pfx");
 builder.WebHost.ConfigureKestrel(o => {
     o.Listen(IPAddress.Loopback, 18082, lo => lo.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http1AndHttp2);
-    o.Listen(IPAddress.Loopback, 18083, lo => lo.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.Http2);
+    o.Listen(IPAddress.Loopback, 18083, lo => lo.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http2);
     var h3cert = new X509Certificate2(certPath, "h3lab");
     o.Listen(IPAddress.Loopback, 18084, lo => { lo.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http3; lo.UseHttps(h3cert); });
 });
